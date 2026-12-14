@@ -1,0 +1,8 @@
+name = "hme-mail-worker"
+main = "src/worker.js"
+compatibility_date = "2024-11-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "hme-mail-db"
+database_id = "e3ab970a-1482-404a-a49b-274652fce2ee"

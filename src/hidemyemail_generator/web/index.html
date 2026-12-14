@@ -1,0 +1,604 @@
+<!DOCTYPE html>
+<html lang="vi" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HideMyEmail Manager</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="app-layout">
+    <!-- SIDEBAR -->
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-top">
+        <div class="brand">
+          <div class="brand-logo">@</div>
+          <div>
+            <h1>HideMyEmail</h1>
+            <div class="brand-sub">iCloud+ Web Console</div>
+          </div>
+        </div>
+
+        <div class="sidebar-account-box">
+          <div class="sidebar-section-label">Tài khoản iCloud</div>
+          <select id="account-switcher" class="input input-sm" title="Chuyển nhanh tài khoản iCloud">
+            <option value="default">Tài khoản chính</option>
+          </select>
+          <button class="btn btn-secondary btn-sm btn-block" id="btn-manage-accounts">+ Quản lý / Thêm Acc</button>
+        </div>
+
+        <nav class="nav-list" role="tablist">
+          <button class="tab-btn active" data-tab="dashboard" title="Phím tắt: 1">
+            <span class="nav-icon">◫</span>
+            <span class="nav-label">Tổng quan</span>
+            <span class="nav-kbd">1</span>
+          </button>
+          <button class="tab-btn" data-tab="generate" title="Phím tắt: 2">
+            <span class="nav-icon">⚡</span>
+            <span class="nav-label">Tạo Email</span>
+            <span class="nav-kbd">2</span>
+          </button>
+          <button class="tab-btn" data-tab="addresses" title="Phím tắt: 3">
+            <span class="nav-icon">✉</span>
+            <span class="nav-label">Địa chỉ</span>
+            <span class="badge" id="nav-addr-count">0</span>
+          </button>
+          <button class="tab-btn" data-tab="inbox" title="Phím tắt: 4">
+            <span class="nav-icon">📬</span>
+            <span class="nav-label">Hộp thư &amp; OTP</span>
+            <span class="badge badge-warn" id="nav-unread-count" hidden>0</span>
+          </button>
+        </nav>
+
+        <div class="sidebar-quick-action">
+          <button class="btn btn-primary btn-block" id="btn-quick-pick" title="Copy 1 email unused mới nhất và tự chuyển sang used">
+            ⚡ Lấy 1 mail Unused
+          </button>
+        </div>
+      </div>
+
+      <div class="sidebar-footer">
+        <button class="btn btn-ghost btn-sm" id="btn-toggle-theme" title="Chuyển giao diện Sáng / Tối">🌙 Tối</button>
+        <button class="btn btn-ghost btn-sm" id="btn-open-api-docs" title="Tài liệu REST API cục bộ">{ } API</button>
+      </div>
+    </aside>
+
+    <div class="sidebar-backdrop" id="sidebar-backdrop" hidden></div>
+
+    <!-- MAIN WORKSPACE -->
+    <div class="main-shell">
+      <header class="topbar">
+        <div class="row">
+          <button class="btn btn-ghost btn-sm mobile-only" id="btn-mobile-menu" aria-label="Menu">☰</button>
+          <h2 class="page-title" id="page-title">Tổng quan</h2>
+        </div>
+        <div class="topbar-right">
+          <span class="status-pill" id="account-pill">Đang kiểm tra...</span>
+          <button class="btn btn-ghost btn-sm" id="btn-refresh-all" title="Làm mới dữ liệu">↻ Làm mới</button>
+        </div>
+      </header>
+
+      <main class="content">
+        <!-- TAB 1: DASHBOARD -->
+        <section class="tab-panel active" id="tab-dashboard">
+          <div class="stats-grid">
+            <div class="stat-card">
+              <div class="stat-label">Tổng địa chỉ</div>
+              <div class="stat-value" id="stat-total">0</div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-label">Chưa dùng (Unused)</div>
+              <div class="stat-value text-green" id="stat-unused">0</div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-label">Đã dùng (Used)</div>
+              <div class="stat-value text-blue" id="stat-used">0</div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-label">Quota 1 giờ (ước tính)</div>
+              <div class="row space-between">
+                <div class="stat-value text-amber" id="stat-quota">5 / 5</div>
+                <div class="quota-dots" id="quota-dots"></div>
+              </div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-label">OTP / Tin chưa đọc</div>
+              <div class="stat-value" id="stat-unread">0</div>
+            </div>
+          </div>
+
+          <div class="two-col">
+            <div class="card">
+              <div class="card-header">
+                <h2>Thông tin tài khoản iCloud</h2>
+                <button class="btn btn-ghost btn-sm" id="btn-recheck-account">↻ Kiểm tra lại</button>
+              </div>
+              <div id="account-info-body" class="kv-list">
+                <div class="muted">Đang tải thông tin tài khoản...</div>
+              </div>
+              <hr class="divider" style="margin: 14px 0;" />
+              <div class="stack">
+                <label class="field-label" for="forward-to-select">Chuyển tiếp Hide My Email đến (Forward To):</label>
+                <div class="row">
+                  <select id="forward-to-select" class="input flex-1">
+                    <option value="">Đang tải danh sách...</option>
+                  </select>
+                  <button class="btn btn-primary btn-sm" id="btn-save-forward-to">Đổi</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <h2>Quản lý iCloud Cookie</h2>
+                <select id="cookie-region" class="input input-sm">
+                  <option value="global">Global (icloud.com)</option>
+                  <option value="china">China (icloud.com.cn)</option>
+                </select>
+              </div>
+              <div class="stack">
+                <div class="row wrap">
+                  <button class="btn btn-primary" id="btn-capture-cookie">🌐 Bắt Cookie bằng trình duyệt</button>
+                  <span class="muted small" id="capture-status-text"></span>
+                </div>
+                <hr class="divider" />
+                <label class="field-label" for="cookie-raw-input">Hoặc dán trực tiếp Copy as cURL / Cookie header:</label>
+                <textarea id="cookie-raw-input" class="input textarea" rows="4" placeholder="Dán toàn bộ lệnh Copy as cURL hoặc chuỗi Cookie: X-APPLE-WEBAUTH-USER=..."></textarea>
+                <div class="row">
+                  <button class="btn btn-secondary" id="btn-save-cookie">Lưu &amp; Xác thực Cookie</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="card" style="margin-top: 16px;">
+            <div class="card-header">
+              <h2>Tổng quan tất cả tài khoản iCloud+ (Account Matrix)</h2>
+              <button class="btn btn-secondary btn-sm" id="btn-check-all-accounts">🔍 Kiểm tra tất cả Acc</button>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Tài khoản</th>
+                    <th>Cookie</th>
+                    <th>Đã tạo / Trần 700</th>
+                    <th>Quota 1 giờ</th>
+                    <th>Forward To</th>
+                    <th style="text-align:right;">Thao tác</th>
+                  </tr>
+                </thead>
+                <tbody id="accounts-matrix-tbody">
+                  <tr><td colspan="6" class="muted center">Đang tải danh sách tài khoản...</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 2: GENERATE & SCHEDULER -->
+        <section class="tab-panel" id="tab-generate">
+          <div class="two-col">
+            <div class="card">
+              <div class="card-header">
+                <h2>Tạo nhanh Email</h2>
+                <div class="row" style="gap:8px;">
+                  <span class="small muted">Quota 1h:</span>
+                  <div class="quota-dots" id="gen-quota-dots"></div>
+                </div>
+              </div>
+              <form id="form-generate" class="stack">
+                <div class="field">
+                  <label class="field-label" for="gen-label">Label (Nhãn) *</label>
+                  <input id="gen-label" class="input" type="text" placeholder="VD: shopee, github, test..." required />
+                </div>
+                <div class="field">
+                  <label class="field-label" for="gen-note">Ghi chú (tùy chọn)</label>
+                  <input id="gen-note" class="input" type="text" placeholder="Để trống nếu không cần ghi chú" />
+                </div>
+                <div class="row wrap">
+                  <div class="field" style="max-width: 140px;">
+                    <label class="field-label" for="gen-count">Số lượng (1-20)</label>
+                    <input id="gen-count" class="input" type="number" min="1" max="20" value="1" />
+                  </div>
+                  <label class="checkbox-label" style="margin-top: 20px;">
+                    <input id="gen-save-file" type="checkbox" checked />
+                    Ghi thêm vào emails.txt
+                  </label>
+                </div>
+                <div class="row">
+                  <button type="submit" class="btn btn-primary" id="btn-generate">⚡ Tạo ngay</button>
+                </div>
+              </form>
+
+              <div id="gen-result-box" class="result-box" hidden>
+                <div class="row space-between">
+                  <strong id="gen-result-title">Kết quả vừa tạo</strong>
+                  <button class="btn btn-ghost btn-sm" id="btn-copy-generated">📋 Copy tất cả</button>
+                </div>
+                <ul id="gen-result-list" class="email-result-list"></ul>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <h2>Batch Scheduler (Tạo số lượng lớn)</h2>
+                <div class="row">
+                  <button class="btn btn-ghost btn-sm" id="btn-resume-all-batches" title="Tiếp tục các batch bị gián đoạn">▶ Tiếp tục tất cả</button>
+                  <button class="btn btn-ghost btn-sm" id="btn-refresh-batches">↻</button>
+                </div>
+              </div>
+              <p class="muted small">Tự động tạo từng email theo khoảng nghỉ; khi gặp giới hạn Apple (-41015) sẽ tự tính thời gian nghỉ đúng <strong>1 giờ sau email tạo gần nhất</strong> (+2 phút đệm) rồi chạy tiếp (nếu vẫn chưa mở sẽ thử lại sau mỗi 3 phút). Hỗ trợ <code>{n}</code> trong Label để đánh số tự động (vd: <code>acc-{n}</code>).</p>
+              <form id="form-batch" class="stack" style="margin-top: 10px;">
+                <div class="row wrap">
+                  <div class="field flex-1">
+                    <label class="field-label" for="batch-label">Label * (hỗ trợ {n})</label>
+                    <input id="batch-label" class="input" type="text" placeholder="VD: acc-{n}" required />
+                  </div>
+                  <div class="field" style="width: 100px;">
+                    <label class="field-label" for="batch-target">Mục tiêu</label>
+                    <input id="batch-target" class="input" type="number" min="1" max="500" value="10" />
+                  </div>
+                  <div class="field" style="width: 110px;">
+                    <label class="field-label" for="batch-interval">Nghỉ (giây)</label>
+                    <input id="batch-interval" class="input" type="number" min="1" max="3600" value="5" />
+                  </div>
+                </div>
+                <div class="row wrap">
+                  <div class="field flex-1">
+                    <label class="field-label" for="batch-account-select">Tài khoản chạy Batch</label>
+                    <select id="batch-account-select" class="input">
+                      <option value="auto">🔄 Tất cả tài khoản (Auto-Rotate Pool)</option>
+                      <option value="default">Tài khoản chính</option>
+                    </select>
+                  </div>
+                  <div class="field flex-1">
+                    <label class="field-label" for="batch-note">Ghi chú (tùy chọn)</label>
+                    <input id="batch-note" class="input" type="text" placeholder="Để trống nếu không cần ghi chú" />
+                  </div>
+                </div>
+                <div>
+                  <button type="submit" class="btn btn-secondary">▶ Bắt đầu Batch</button>
+                </div>
+              </form>
+
+              <div id="batches-list" class="batch-list"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 3: ADDRESSES -->
+        <section class="tab-panel" id="tab-addresses">
+          <div class="card">
+            <div class="filter-chips" id="addr-filter-chips">
+              <button class="chip active" data-state="all">Tất cả</button>
+              <button class="chip" data-state="unused">Chưa dùng (Unused)</button>
+              <button class="chip" data-state="used">Đã dùng (Used)</button>
+              <button class="chip" data-state="trash">Thùng rác (Trash)</button>
+              <button class="chip" data-state="has_mail">📬 Có mail</button>
+            </div>
+
+            <div class="toolbar">
+              <input id="addr-search" class="input" type="search" placeholder="Tìm theo email hoặc label (phím /)..." style="min-width: 220px; flex: 1;" />
+              <select id="addr-state-filter" class="input input-sm" hidden>
+                <option value="all">Mọi trạng thái</option>
+                <option value="unused">unused</option>
+                <option value="used">used</option>
+                <option value="trash">trash</option>
+              </select>
+              <select id="addr-active-filter" class="input input-sm">
+                <option value="all">Chuyển tiếp: Tất cả</option>
+                <option value="true">Đang bật (Active)</option>
+                <option value="false">Đã tắt (Inactive)</option>
+              </select>
+              <select id="addr-batch-filter" class="input input-sm">
+                <option value="">Tất cả Batch</option>
+              </select>
+              <select id="addr-account-filter" class="input input-sm">
+                <option value="all">Tất cả Tài khoản</option>
+              </select>
+              <label class="checkbox-label small">
+                <input id="addr-auto-used" type="checkbox" />
+                Copy → Used
+              </label>
+              <button class="btn btn-primary btn-sm" id="btn-sync-icloud">☁ Đồng bộ</button>
+              <button class="btn btn-secondary btn-sm" id="btn-copy-all-addr">📋 Copy trang</button>
+              <label class="checkbox-label small" title="Khi xuất TXT sẽ kèm ngày giờ tạo">
+                <input id="addr-export-time" type="checkbox" />
+                TXT kèm giờ
+              </label>
+              <button class="btn btn-ghost btn-sm" id="btn-export-txt" title="Xuất danh sách email đang lọc ra file .txt">⬇ TXT</button>
+              <a class="btn btn-ghost btn-sm" href="/api/export/addresses.csv" download="addresses.csv">⬇ CSV</a>
+            </div>
+
+            <div class="bulk-bar" id="bulk-bar" hidden>
+              <strong id="bulk-count">Đã chọn 0</strong>
+              <div class="row wrap">
+                <button class="btn btn-secondary btn-sm" id="btn-bulk-copy">📋 Copy</button>
+                <button class="btn btn-ghost btn-sm" id="btn-bulk-used">→ Used</button>
+                <button class="btn btn-ghost btn-sm" id="btn-bulk-unused">→ Unused</button>
+                <button class="btn btn-ghost btn-sm" id="btn-bulk-trash">→ Trash</button>
+                <button class="btn btn-ghost btn-sm" id="btn-bulk-deactivate">Tắt chuyển tiếp</button>
+                <button class="btn btn-ghost btn-sm" id="btn-bulk-reactivate">Bật chuyển tiếp</button>
+                <button class="btn btn-danger btn-sm" id="btn-bulk-delete-icloud">🗑 Xóa khỏi iCloud</button>
+              </div>
+            </div>
+
+            <div class="table-wrap table-scroll">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th style="width:32px;"><input type="checkbox" id="addr-select-all" /></th>
+                    <th>Địa chỉ Email (bấm để Copy)</th>
+                    <th>Label / Ghi chú</th>
+                    <th>Trạng thái</th>
+                    <th>Chuyển tiếp</th>
+                    <th>Thời gian tạo</th>
+                    <th style="text-align:right;">Thao tác</th>
+                  </tr>
+                </thead>
+                <tbody id="addr-tbody">
+                  <tr><td colspan="7" class="muted center">Chưa có dữ liệu. Bấm "Đồng bộ" hoặc tạo email mới.</td></tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div class="pagination-bar" id="addr-pagination">
+              <div class="muted small" id="addr-page-info">Hiển thị 0 / 0</div>
+              <div class="row">
+                <select id="addr-page-size" class="input input-sm">
+                  <option value="50">50 / trang</option>
+                  <option value="100" selected>100 / trang</option>
+                  <option value="200">200 / trang</option>
+                </select>
+                <button class="btn btn-ghost btn-sm" id="btn-addr-prev">‹ Trước</button>
+                <button class="btn btn-ghost btn-sm" id="btn-addr-next">Sau ›</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 4: INBOX & OTP (SPLIT VIEW) -->
+        <section class="tab-panel" id="tab-inbox">
+          <div class="card inbox-shell">
+            <div class="toolbar">
+              <input id="msg-hme-filter" class="input" type="search" placeholder="Lọc theo HME (vd: abc@icloud.com)..." style="min-width: 190px;" />
+              <input id="msg-search" class="input" type="search" placeholder="Tìm người gửi, tiêu đề, mã OTP (phím /)..." style="min-width: 190px; flex: 1;" />
+              <label class="checkbox-label small">
+                <input id="msg-only-codes" type="checkbox" />
+                Chỉ có OTP
+              </label>
+              <label class="checkbox-label small">
+                <input id="msg-only-unread" type="checkbox" />
+                Chưa đọc
+              </label>
+              <label class="checkbox-label small">
+                <input id="msg-auto-sync" type="checkbox" />
+                Tự đồng bộ (15s)
+              </label>
+              <label class="checkbox-label small">
+                <input id="msg-desktop-notify" type="checkbox" />
+                🔔 Thông báo
+              </label>
+              <button class="btn btn-primary btn-sm" id="btn-sync-inbox">↻ Đồng bộ</button>
+              <button class="btn btn-ghost btn-sm" id="btn-mark-all-read">✓ Đã đọc hết</button>
+              <button class="btn btn-secondary btn-sm" id="btn-open-inbox-config">⚙️ Nguồn mail</button>
+              <a class="btn btn-ghost btn-sm" href="/api/export/messages.csv" download="messages.csv">⬇ CSV</a>
+            </div>
+
+            <div class="inbox-split">
+              <div id="messages-list" class="messages-list">
+                <div class="muted center" style="padding: 28px;">Chưa có tin nhắn nào.</div>
+              </div>
+
+              <div class="mail-pane" id="mail-pane">
+                <div class="mail-pane-empty" id="mail-pane-empty">
+                  <div style="font-size: 32px; opacity: 0.45;">✉</div>
+                  <div>Chọn một tin nhắn bên trái để đọc toàn bộ nội dung</div>
+                </div>
+                <div class="mail-pane-content" id="mail-pane-content" hidden>
+                  <div class="card-header">
+                    <h2 id="mail-modal-subject" style="word-break:break-word;">(Không tiêu đề)</h2>
+                    <div class="row">
+                      <button class="btn btn-ghost btn-sm" id="btn-mail-toggle-mode" hidden>Xem văn bản thuần</button>
+                      <button class="btn btn-danger btn-sm" id="btn-mail-delete">🗑 Xóa</button>
+                    </div>
+                  </div>
+                  <div class="mail-meta-bar" id="mail-modal-meta"></div>
+                  <div id="mail-modal-otp-bar" style="margin-top: 10px;" hidden></div>
+                  <iframe id="mail-modal-iframe" class="mail-iframe" sandbox="" hidden></iframe>
+                  <pre id="mail-modal-text" class="mail-text-body" hidden></pre>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- MODAL: EDIT METADATA -->
+  <div class="modal-backdrop" id="edit-modal" hidden>
+    <div class="modal">
+      <div class="card-header">
+        <h2>Sửa thông tin địa chỉ</h2>
+        <button class="btn btn-ghost btn-sm" id="btn-close-modal">✕</button>
+      </div>
+      <form id="form-edit-meta" class="stack">
+        <div class="mono muted small" id="edit-email-display"></div>
+        <input type="hidden" id="edit-email-hidden" />
+        <div class="field">
+          <label class="field-label" for="edit-label-input">Label</label>
+          <input id="edit-label-input" class="input" type="text" required />
+        </div>
+        <div class="field">
+          <label class="field-label" for="edit-note-input">Ghi chú (Note)</label>
+          <input id="edit-note-input" class="input" type="text" />
+        </div>
+        <div class="row" style="justify-content: flex-end;">
+          <button type="button" class="btn btn-ghost" id="btn-cancel-modal">Hủy</button>
+          <button type="submit" class="btn btn-primary">Lưu lên iCloud</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: INBOX SOURCE CONFIG -->
+  <div class="modal-backdrop" id="inbox-config-modal" hidden>
+    <div class="modal modal-lg">
+      <div class="card-header">
+        <h2>Cấu hình nguồn nhận mail (Cloudflare Worker / IMAP)</h2>
+        <button class="btn btn-ghost btn-sm" id="btn-close-inbox-config">✕</button>
+      </div>
+      <form id="form-imap" class="stack">
+        <div class="row wrap">
+          <div class="field" style="min-width: 240px;">
+            <label class="field-label" for="inbox-provider">Nguồn nhận mail</label>
+            <select id="inbox-provider" class="input">
+              <option value="cloudflare_worker">Cloudflare Email Worker (Khuyên dùng)</option>
+              <option value="imap">IMAP (iCloud / Gmail)</option>
+            </select>
+          </div>
+        </div>
+
+        <div id="cf-worker-fields" class="stack">
+          <div class="field">
+            <label class="field-label" for="cf-worker-url">Worker URL</label>
+            <input id="cf-worker-url" class="input" type="text" placeholder="https://hme-mail-worker.xxx.workers.dev" />
+          </div>
+          <div class="field">
+            <label class="field-label" for="cf-worker-token">Worker API Token</label>
+            <input id="cf-worker-token" class="input" type="password" placeholder="Để trống nếu giữ token cũ" />
+          </div>
+          <div class="field">
+            <label class="field-label" for="cf-receiving-addr">Địa chỉ nhận mặc định (Forward To)</label>
+            <input id="cf-receiving-addr" class="input" type="text" placeholder="hidemyemail@hnquan.com" />
+          </div>
+        </div>
+
+        <div id="imap-fields" class="stack" hidden>
+          <div class="row wrap">
+            <div class="field flex-1">
+              <label class="field-label" for="imap-host">IMAP Host</label>
+              <input id="imap-host" class="input" type="text" placeholder="imap.mail.me.com / imap.gmail.com" />
+            </div>
+            <div class="field" style="width: 100px;">
+              <label class="field-label" for="imap-port">Port</label>
+              <input id="imap-port" class="input" type="number" value="993" />
+            </div>
+          </div>
+          <div class="row wrap">
+            <div class="field flex-1">
+              <label class="field-label" for="imap-user">Username / Email</label>
+              <input id="imap-user" class="input" type="text" placeholder="your@icloud.com" />
+            </div>
+            <div class="field flex-1">
+              <label class="field-label" for="imap-pass">Mật khẩu / App Password</label>
+              <input id="imap-pass" class="input" type="password" placeholder="Để trống nếu giữ mật khẩu cũ" />
+            </div>
+            <div class="field" style="width: 130px;">
+              <label class="field-label" for="imap-folder">Thư mục</label>
+              <input id="imap-folder" class="input" type="text" value="INBOX" />
+            </div>
+          </div>
+          <label class="checkbox-label">
+            <input id="imap-ssl" type="checkbox" checked />
+            Dùng SSL/TLS
+          </label>
+        </div>
+
+        <div class="row" style="justify-content: flex-end;">
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-save-imap-test">Lưu &amp; Kiểm tra kết nối</button>
+          <button type="submit" class="btn btn-primary btn-sm">Lưu cấu hình</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: MULTI-ACCOUNT MANAGER -->
+  <div class="modal-backdrop" id="accounts-modal" hidden>
+    <div class="modal modal-lg">
+      <div class="card-header">
+        <h2>Quản lý nhiều tài khoản iCloud+</h2>
+        <button class="btn btn-ghost btn-sm" id="btn-close-accounts-modal">✕</button>
+      </div>
+      <div class="stack" style="max-height: 75vh; overflow: auto;">
+        <div id="accounts-list-box" class="stack"></div>
+        <hr class="divider" />
+        <h3 style="margin:0; font-size:14px;">Thêm tài khoản iCloud mới</h3>
+        <form id="form-add-account" class="stack">
+          <div class="row wrap">
+            <div class="field flex-1">
+              <label class="field-label" for="new-acc-name">Tên gợi nhớ *</label>
+              <input id="new-acc-name" class="input" type="text" placeholder="VD: iCloud 2, Acc phụ..." required />
+            </div>
+            <div class="field" style="width: 170px;">
+              <label class="field-label" for="new-acc-region">Region</label>
+              <select id="new-acc-region" class="input">
+                <option value="global">Global (icloud.com)</option>
+                <option value="china">China (icloud.com.cn)</option>
+              </select>
+            </div>
+          </div>
+          <div class="field">
+            <label class="field-label" for="new-acc-receiving">Địa chỉ nhận mail riêng (Forward To trên @hnquan.com — mỗi Apple ID cần 1 địa chỉ riêng)</label>
+            <input id="new-acc-receiving" class="input" type="text" placeholder="VD: hme2@hnquan.com (trỏ Custom Address trên CF về cùng hme-mail-worker)" />
+          </div>
+          <div class="field">
+            <label class="field-label" for="new-acc-cookie">Cookie / Copy as cURL (để trống nếu muốn mở trình duyệt đăng nhập riêng)</label>
+            <textarea id="new-acc-cookie" class="input textarea" rows="3" placeholder="Dán cookie hoặc để trống rồi bấm 'Thêm &amp; Mở trình duyệt'"></textarea>
+          </div>
+          <div class="row" style="justify-content: flex-end;">
+            <button type="button" class="btn btn-primary btn-sm" id="btn-add-acc-capture">🌐 Thêm &amp; Mở trình duyệt đăng nhập</button>
+            <button type="submit" class="btn btn-secondary btn-sm">Lưu bằng Cookie đã dán</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: API DOCS -->
+  <div class="modal-backdrop" id="api-docs-modal" hidden>
+    <div class="modal modal-lg">
+      <div class="card-header">
+        <h2>Local REST API Reference</h2>
+        <button class="btn btn-ghost btn-sm" id="btn-close-api-docs">✕</button>
+      </div>
+      <div class="stack" style="overflow:auto; max-height:72vh;">
+        <p class="muted small">Gọi trực tiếp từ script Python / Node / cURL trên máy local (<code>http://127.0.0.1:8787</code>):</p>
+        <div class="api-doc-block">
+          <div class="row space-between">
+            <strong>1. Lấy nhanh 1 email Unused (tự chuyển sang Used)</strong>
+            <button class="btn btn-ghost btn-sm" onclick="copyText('curl -X POST http://127.0.0.1:8787/api/addresses/pick -H &quot;Content-Type: application/json&quot; -d &quot;{\\&quot;mark_used\\&quot;:true}&quot;')">Copy cURL</button>
+          </div>
+          <pre class="code-snippet">POST /api/addresses/pick   {"mark_used": true, "q": "optional-label"}</pre>
+        </div>
+        <div class="api-doc-block">
+          <div class="row space-between">
+            <strong>2. Tạo email mới</strong>
+            <button class="btn btn-ghost btn-sm" onclick="copyText('curl -X POST http://127.0.0.1:8787/api/generate -H &quot;Content-Type: application/json&quot; -d &quot;{\\&quot;label\\&quot;:\\&quot;app\\&quot;,\\&quot;count\\&quot;:1}&quot;')">Copy cURL</button>
+          </div>
+          <pre class="code-snippet">POST /api/generate         {"label": "app", "note": "", "count": 1}</pre>
+        </div>
+        <div class="api-doc-block">
+          <div class="row space-between">
+            <strong>3. Chờ &amp; lấy OTP / Link xác minh mới nhất cho 1 HME (tối đa 60s)</strong>
+            <button class="btn btn-ghost btn-sm" onclick="copyText('curl &quot;http://127.0.0.1:8787/api/mail/latest?hme=abc@icloud.com&amp;only_code=1&amp;sync=1&amp;wait=60&quot;')">Copy cURL</button>
+          </div>
+          <pre class="code-snippet">GET  /api/mail/latest?hme=abc@icloud.com&amp;only_code=1&amp;sync=1&amp;wait=60</pre>
+        </div>
+        <div class="api-doc-block">
+          <div class="row space-between">
+            <strong>4. Đọc toàn bộ mail gửi tới 1 HME</strong>
+            <button class="btn btn-ghost btn-sm" onclick="copyText('curl &quot;http://127.0.0.1:8787/api/mail/abc@icloud.com?sync=1&amp;include_body=1&quot;')">Copy cURL</button>
+          </div>
+          <pre class="code-snippet">GET  /api/mail/{email}?sync=1&amp;include_body=1</pre>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast-container" id="toast-container"></div>
+  <script src="/static/app.js"></script>
+</body>
+</html>

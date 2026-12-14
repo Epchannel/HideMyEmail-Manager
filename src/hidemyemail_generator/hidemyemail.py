@@ -177,3 +177,21 @@ class HideMyEmail:
             params=self.params,
             json={"anonymousId": anonymous_id},
         )
+
+    async def update_forward_to(self, forward_to_email: str) -> dict:
+        """Changes the forwarding destination address for Hide My Email"""
+        return await self._request_json(
+            "POST",
+            f"{self.base_url_v1}/updateForwardTo",
+            params=self.params,
+            json={"forwardToEmail": forward_to_email},
+        )
+
+    async def delete_email(self, anonymous_id: str) -> dict:
+        """Permanently deletes a deactivated Hide My Email address from iCloud"""
+        return await self._request_json(
+            "POST",
+            f"{self.base_url_v1}/delete",
+            params=self.params,
+            json={"anonymousId": anonymous_id},
+        )

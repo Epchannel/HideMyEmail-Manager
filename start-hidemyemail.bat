@@ -26,5 +26,6 @@ if not exist ".venv\" (
   )
 )
 
-uv run python -m hidemyemail_generator.launcher
+uv run hidemyemail web --region "%HIDEMYEMAIL_REGION%"
+if errorlevel 1 pause
 endlocal

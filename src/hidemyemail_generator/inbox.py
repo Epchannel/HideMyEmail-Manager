@@ -23,13 +23,22 @@ DEFAULT_FOLDER = "INBOX"
 ADDRESS_STATES = ("unused", "used", "trash")
 BATCH_STATES = ("running", "paused", "stopped", "finished")
 CODE_KEYWORDS = re.compile(
-    r"验证码|校验码|动态码|安全码|认证码|确认码|临时码|一次性|验证|verification|verify|code|otp|passcode|security code|confirmation",
+    r"验证码|校验码|动态码|安全码|认证码|确认码|临时码|一次性|验证|xác minh|xác nhận|xác thực|nhập mã|verification|verify|code|otp|passcode|security code|confirmation",
     re.IGNORECASE,
 )
 EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 DIGIT_CODE_RE = re.compile(r"(?<!\d)\d{4,8}(?!\d)")
 ALNUM_CODE_RE = re.compile(
     r"\b(?=[A-Z0-9]{6,10}\b)(?=[A-Z0-9]*[A-Z])(?=[A-Z0-9]*\d)[A-Z0-9]{6,10}\b"
+)
+URL_RE = re.compile(r"https?://[^\s\"'<>)\]]+", re.IGNORECASE)
+VERIFY_URL_KEYWORDS = re.compile(
+    r"verify|confirm|activate|validate|auth|token|magic|signin|sign-in|login|xac-minh|kich-hoat|reset|accept",
+    re.IGNORECASE,
+)
+IGNORE_URL_KEYWORDS = re.compile(
+    r"unsubscribe|privacy|terms|support|help|facebook\.com|twitter\.com|x\.com|instagram\.com|linkedin\.com|youtube\.com|\.(?:png|jpg|jpeg|gif|svg|css|woff|ico)(?:\?|$)",
+    re.IGNORECASE,
 )
 TAG_RE = re.compile(r"<[^>]+>")
 
@@ -73,6 +82,7 @@ def init_db(conn: sqlite3.Connection) -> None:
             note TEXT,
             is_active INTEGER,
             batch_id TEXT,
+            account_id TEXT NOT NULL DEFAULT 'default',
             created_at TEXT NOT NULL,
             updated_at TEXT NOT NULL
         )
@@ -90,7 +100,10 @@ def init_db(conn: sqlite3.Connection) -> None:
             hme_address TEXT,
             subject TEXT,
             code TEXT,
+            verify_url TEXT,
             body_preview TEXT,
+            body_text TEXT,
+            body_html TEXT,
             received_at TEXT,
             is_read INTEGER NOT NULL DEFAULT 0,
             created_at TEXT NOT NULL,
@@ -107,7 +120,9 @@ def init_db(conn: sqlite3.Connection) -> None:
             interval_seconds INTEGER,
             state TEXT NOT NULL DEFAULT 'running',
             started_at TEXT NOT NULL,
-            finished_at TEXT
+            finished_at TEXT,
+            note TEXT,
+            account_id TEXT NOT NULL DEFAULT 'default'
         )
         """
     )
@@ -139,7 +154,13 @@ def _migrate(conn: sqlite3.Connection) -> None:
     """Brings databases created before batches/forwarding tracking up to date."""
     _add_column(conn, "addresses", "is_active", "INTEGER")
     _add_column(conn, "addresses", "batch_id", "TEXT")
+    _add_column(conn, "addresses", "account_id", "TEXT NOT NULL DEFAULT 'default'")
     _add_column(conn, "messages", "is_read", "INTEGER NOT NULL DEFAULT 0")
+    _add_column(conn, "messages", "verify_url", "TEXT")
+    _add_column(conn, "messages", "body_text", "TEXT")
+    _add_column(conn, "messages", "body_html", "TEXT")
+    _add_column(conn, "batches", "note", "TEXT")
+    _add_column(conn, "batches", "account_id", "TEXT NOT NULL DEFAULT 'default'")
 
     # Older sync-hme runs collapsed deactivated iCloud addresses into local trash.
     # Its marker note is the only way to tell those apart from addresses the user
@@ -157,7 +178,7 @@ def load_config(config_file: str = DEFAULT_INBOX_CONFIG_FILE) -> InboxConfig:
     path = Path(config_file)
     if not path.exists():
         raise FileNotFoundError(f'No "{config_file}" found. Run inbox setup first.')
-    data = json.loads(path.read_text(encoding="utf-8"))
+    data = json.loads(path.read_text(encoding="utf-8-sig"))
     return InboxConfig(
         host=data["host"],
         port=int(data.get("port", 993)),
@@ -205,6 +226,7 @@ def upsert_address(
     is_active: Optional[bool] = None,
     batch_id: Optional[str] = None,
     created_at: Optional[str] = None,
+    account_id: Optional[str] = None,
 ) -> None:
     """Merges an address in without clobbering fields the caller doesn't know.
 
@@ -214,13 +236,14 @@ def upsert_address(
     if state not in ADDRESS_STATES:
         raise ValueError(f"Unsupported address state: {state}")
     now = utc_now()
+    resolved_account_id = account_id or "default"
     conn.execute(
         """
         INSERT INTO addresses(
-            email, label, state, source, note, is_active, batch_id, created_at, updated_at
+            email, label, state, source, note, is_active, batch_id, account_id, created_at, updated_at
         )
         VALUES (
-            :email, :label, :state, :source, :note, :is_active, :batch_id,
+            :email, :label, :state, :source, :note, :is_active, :batch_id, :account_id,
             COALESCE(:created_at, :now), :now
         )
         ON CONFLICT(email) DO UPDATE SET
@@ -232,6 +255,10 @@ def upsert_address(
             note = COALESCE(NULLIF(excluded.note, ''), addresses.note),
             is_active = COALESCE(excluded.is_active, addresses.is_active),
             batch_id = COALESCE(excluded.batch_id, addresses.batch_id),
+            account_id = CASE
+                WHEN :explicit_account_id IS NOT NULL AND :explicit_account_id != '' THEN :explicit_account_id
+                ELSE addresses.account_id
+            END,
             created_at = COALESCE(:created_at, addresses.created_at),
             updated_at = :now
         """,
@@ -243,6 +270,8 @@ def upsert_address(
             "note": note,
             "is_active": None if is_active is None else int(is_active),
             "batch_id": batch_id,
+            "account_id": resolved_account_id,
+            "explicit_account_id": account_id,
             "created_at": created_at,
             "now": now,
         },
@@ -295,8 +324,48 @@ def mark_address(conn: sqlite3.Connection, email: str, state: str) -> None:
 
 
 ADDRESS_COLUMNS = (
-    "email, label, state, source, note, is_active, batch_id, created_at, updated_at"
+    "email, label, state, source, note, is_active, batch_id, account_id, created_at, updated_at"
 )
+
+
+def delete_local_address(conn: sqlite3.Connection, email: str) -> bool:
+    cursor = conn.execute("DELETE FROM addresses WHERE email = ?", (email,))
+    conn.commit()
+    return cursor.rowcount > 0
+
+
+def count_addresses(
+    conn: sqlite3.Connection,
+    state: Optional[str] = None,
+    active: Optional[bool] = None,
+    query: Optional[str] = None,
+    batch_id: Optional[str] = None,
+    account_id: Optional[str] = None,
+) -> int:
+    clauses: list[str] = []
+    params: dict = {}
+    if state:
+        clauses.append("state = :state")
+        params["state"] = state
+    if active is not None:
+        clauses.append(
+            "COALESCE(is_active, 1) = :active" if active else "is_active = 0"
+        )
+        if active:
+            params["active"] = 1
+    if query:
+        clauses.append("(email LIKE :query OR label LIKE :query)")
+        params["query"] = f"%{query}%"
+    if batch_id:
+        clauses.append("batch_id = :batch_id")
+        params["batch_id"] = batch_id
+    if account_id:
+        clauses.append("account_id = :account_id")
+        params["account_id"] = account_id
+
+    where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+    row = conn.execute(f"SELECT COUNT(*) AS n FROM addresses {where}", params).fetchone()
+    return int(row["n"])
 
 
 def list_addresses(
@@ -306,9 +375,11 @@ def list_addresses(
     active: Optional[bool] = None,
     query: Optional[str] = None,
     batch_id: Optional[str] = None,
+    offset: int = 0,
+    account_id: Optional[str] = None,
 ) -> list[sqlite3.Row]:
     clauses: list[str] = []
-    params: dict = {"limit": limit}
+    params: dict = {"limit": limit, "offset": max(0, offset)}
     if state:
         clauses.append("state = :state")
         params["state"] = state
@@ -325,6 +396,9 @@ def list_addresses(
     if batch_id:
         clauses.append("batch_id = :batch_id")
         params["batch_id"] = batch_id
+    if account_id:
+        clauses.append("account_id = :account_id")
+        params["account_id"] = account_id
 
     where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
     return conn.execute(
@@ -333,20 +407,28 @@ def list_addresses(
         FROM addresses
         {where}
         ORDER BY updated_at DESC
-        LIMIT :limit
+        LIMIT :limit OFFSET :offset
         """,
         params,
     ).fetchall()
 
 
-def count_addresses_since(conn: sqlite3.Connection, since: str) -> int:
-    row = conn.execute(
-        "SELECT COUNT(*) AS n FROM addresses WHERE created_at >= ?", (since,)
-    ).fetchone()
+def count_addresses_since(
+    conn: sqlite3.Connection, since: str, account_id: Optional[str] = None
+) -> int:
+    if account_id:
+        row = conn.execute(
+            "SELECT COUNT(*) AS n FROM addresses WHERE created_at >= ? AND account_id = ?",
+            (since, account_id),
+        ).fetchone()
+    else:
+        row = conn.execute(
+            "SELECT COUNT(*) AS n FROM addresses WHERE created_at >= ?", (since,)
+        ).fetchone()
     return int(row["n"])
 
 
-BATCH_COLUMNS = "id, label, target, interval_seconds, state, started_at, finished_at"
+BATCH_COLUMNS = "id, label, target, interval_seconds, state, started_at, finished_at, note, account_id"
 
 
 def create_batch(
@@ -354,16 +436,18 @@ def create_batch(
     label: str,
     target: int,
     interval_seconds: Optional[int] = None,
+    note: str = "",
+    account_id: str = "default",
 ) -> sqlite3.Row:
     if target < 1:
         raise ValueError("A batch needs a target of at least 1")
     batch_id = uuid.uuid4().hex
     conn.execute(
         """
-        INSERT INTO batches(id, label, target, interval_seconds, state, started_at)
-        VALUES (?, ?, ?, ?, 'running', ?)
+        INSERT INTO batches(id, label, target, interval_seconds, state, started_at, note, account_id)
+        VALUES (?, ?, ?, ?, 'running', ?, ?, ?)
         """,
-        (batch_id, label, target, interval_seconds, utc_now()),
+        (batch_id, label, target, interval_seconds, utc_now(), note, account_id or "default"),
     )
     conn.commit()
     batch = get_batch(conn, batch_id)
@@ -414,6 +498,28 @@ def set_batch_state(
     return get_batch(conn, batch_id)
 
 
+def delete_batch(conn: sqlite3.Connection, batch_id: str) -> bool:
+    cursor = conn.execute("DELETE FROM batches WHERE id = ?", (batch_id,))
+    conn.commit()
+    return cursor.rowcount > 0
+
+
+def get_setting(conn: sqlite3.Connection, key: str, default: str = "") -> str:
+    row = conn.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
+    return str(row["value"]) if row else default
+
+
+def set_setting(conn: sqlite3.Connection, key: str, value: str) -> None:
+    conn.execute(
+        """
+        INSERT INTO settings(key, value) VALUES (?, ?)
+        ON CONFLICT(key) DO UPDATE SET value = excluded.value
+        """,
+        (key, value),
+    )
+    conn.commit()
+
+
 def strip_html(value: str) -> str:
     value = re.sub(r"(?is)<(script|style).*?>.*?</\1>", " ", value)
     value = TAG_RE.sub(" ", value)
@@ -454,6 +560,30 @@ def get_message_body(message: EmailMessage) -> str:
     return "\n".join(part.strip() for part in html_parts if part.strip())
 
 
+def get_message_html(message: EmailMessage) -> str:
+    html_parts: list[str] = []
+    if message.is_multipart():
+        for part in message.walk():
+            if part.get_content_disposition() == "attachment":
+                continue
+            if part.get_content_type() != "text/html":
+                continue
+            try:
+                content = part.get_content()
+            except Exception:
+                continue
+            if isinstance(content, str) and content.strip():
+                html_parts.append(content)
+    elif message.get_content_type() == "text/html":
+        try:
+            content = message.get_content()
+        except Exception:
+            content = ""
+        if isinstance(content, str) and content.strip():
+            html_parts.append(content)
+    return "\n".join(html_parts)
+
+
 def normalize_space(value: str) -> str:
     return re.sub(r"\s+", " ", value).strip()
 
@@ -484,6 +614,33 @@ def extract_verification_code(subject: str, body: str) -> str:
         return ""
     candidates.sort(key=lambda item: item[0], reverse=True)
     return candidates[0][1]
+
+
+def extract_verification_link(body_text: str, body_html: str = "") -> str:
+    source = f"{body_html or ''}\n{body_text or ''}"
+    if not source.strip():
+        return ""
+    best_score = 0
+    best_url = ""
+    seen: set[str] = set()
+    for match in URL_RE.finditer(source):
+        raw = html.unescape(match.group(0)).rstrip(".,;:")
+        if raw in seen or IGNORE_URL_KEYWORDS.search(raw):
+            continue
+        seen.add(raw)
+        if not VERIFY_URL_KEYWORDS.search(raw):
+            continue
+        score = 10
+        if "verify" in raw.lower() or "confirm" in raw.lower():
+            score += 20
+        if "token=" in raw.lower() or "code=" in raw.lower() or "key=" in raw.lower():
+            score += 15
+        if len(raw) > 40:
+            score += 5
+        if score > best_score:
+            best_score = score
+            best_url = raw
+    return best_url
 
 
 def parse_received_at(message: EmailMessage) -> str:
@@ -547,8 +704,10 @@ def message_to_record(
     subject = str(message.get("Subject", ""))
     sender = ", ".join(header_addresses(message, ["From"]))
     body = get_message_body(message)
+    body_html = get_message_html(message)
     hme_address, recipients = find_hme_address(conn, message, body)
     code = extract_verification_code(subject, body)
+    verify_url = extract_verification_link(body, body_html)
     preview = normalize_space(body)[:500]
     received_at = parse_received_at(message)
 
@@ -561,26 +720,44 @@ def message_to_record(
         "hme_address": hme_address,
         "subject": subject,
         "code": code,
+        "verify_url": verify_url,
         "body_preview": preview,
+        "body_text": body,
+        "body_html": body_html,
         "received_at": received_at,
         "created_at": utc_now(),
     }
 
 
 def insert_message(conn: sqlite3.Connection, record: dict) -> bool:
+    body_text = record.get("body_text") or record.get("body_preview") or ""
+    body_html = record.get("body_html") or ""
+    code = record.get("code") or extract_verification_code(
+        record.get("subject") or "", body_text
+    )
+    verify_url = record.get("verify_url") or extract_verification_link(
+        body_text, body_html
+    )
+    params = {
+        **record,
+        "code": code,
+        "verify_url": verify_url,
+        "body_text": body_text,
+        "body_html": body_html,
+    }
     try:
         cursor = conn.execute(
             """
             INSERT INTO messages(
                 account_key, folder, uid, sender, recipients, hme_address,
-                subject, code, body_preview, received_at, created_at
+                subject, code, verify_url, body_preview, body_text, body_html, received_at, created_at
             )
             VALUES (
                 :account_key, :folder, :uid, :sender, :recipients, :hme_address,
-                :subject, :code, :body_preview, :received_at, :created_at
+                :subject, :code, :verify_url, :body_preview, :body_text, :body_html, :received_at, :created_at
             )
             """,
-            record,
+            params,
         )
     except sqlite3.IntegrityError:
         return False
@@ -657,23 +834,49 @@ def list_messages(
     only_codes: bool = False,
     limit: int = 50,
     only_unread: bool = False,
+    hme_address: Optional[str] = None,
 ) -> list[sqlite3.Row]:
     clauses: list[str] = []
+    params: list = []
     if only_codes:
         clauses.append("code IS NOT NULL AND code != ''")
     if only_unread:
         clauses.append("is_read = 0")
+    if hme_address:
+        clauses.append("(LOWER(hme_address) = LOWER(?) OR LOWER(recipients) LIKE LOWER(?))")
+        params.extend([hme_address, f"%{hme_address}%"])
     where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+    params.append(limit)
     return conn.execute(
         f"""
-        SELECT id, received_at, hme_address, sender, subject, code, body_preview, is_read
+        SELECT id, received_at, hme_address, sender, recipients, subject, code,
+               verify_url, body_preview, body_text, body_html, is_read
         FROM messages
         {where}
         ORDER BY COALESCE(received_at, created_at) DESC
         LIMIT ?
         """,
-        (limit,),
+        params,
     ).fetchall()
+
+
+def get_message(conn: sqlite3.Connection, message_id: int) -> Optional[sqlite3.Row]:
+    return conn.execute(
+        """
+        SELECT id, account_key, folder, uid, received_at, hme_address, sender,
+               recipients, subject, code, verify_url, body_preview, body_text, body_html,
+               is_read, created_at
+        FROM messages
+        WHERE id = ?
+        """,
+        (message_id,),
+    ).fetchone()
+
+
+def delete_message(conn: sqlite3.Connection, message_id: int) -> bool:
+    cursor = conn.execute("DELETE FROM messages WHERE id = ?", (message_id,))
+    conn.commit()
+    return cursor.rowcount > 0
 
 
 def mark_messages_read(conn: sqlite3.Connection, ids: Iterable[int]) -> int:

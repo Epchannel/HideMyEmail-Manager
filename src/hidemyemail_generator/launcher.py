@@ -115,9 +115,10 @@ def main_menu() -> None:
         print("3. List inactive emails / 查看已停用地址")
         print("4. Manage iCloud cookie / 管理 iCloud Cookie")
         print("5. Local inbox and codes / 本地收件台和验证码")
-        print("6. Exit / 退出")
+        print("6. Open Web Manager / 打开本地 Web 管理界面")
+        print("7. Exit / 退出")
         print()
-        choice = input("Choose an option / 请选择 [1-6]: ").strip()
+        choice = input("Choose an option / 请选择 [1-7]: ").strip()
 
         if choice == "1":
             generate()
@@ -130,6 +131,9 @@ def main_menu() -> None:
         elif choice == "5":
             inbox_menu()
         elif choice == "6":
+            run_cli("web", "--cookie-file", COOKIE_FILE, "--region", REGION)
+            pause()
+        elif choice == "7":
             return
 
 

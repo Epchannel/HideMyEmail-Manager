@@ -4,6 +4,8 @@ venv/
 .build/
 .swiftpm/
 .cookie-browser-profile/
+.cookie-browser-profile-*/
+accounts/
 build/
 dist/
 emails.txt
